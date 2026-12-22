@@ -43,7 +43,7 @@ struct MCAPRecordHeader
     UInt64 size = 0;
 };
 
-/// A record starts with them.
+/// The opcode and the size of a record.
 constexpr size_t mcap_record_header_size = sizeof(UInt8) + sizeof(UInt64);
 /// The Footer record with its header.
 constexpr size_t mcap_footer_size = mcap_record_header_size + 2 * sizeof(UInt64) + sizeof(UInt32);
@@ -68,7 +68,6 @@ struct MCAPChannel
     MCAPMap metadata;
 };
 
-/// Takes the fields of a record one by one.
 class MCAPRecordFields
 {
 public:
@@ -94,7 +93,7 @@ public:
         return unalignedLoadLittleEndian<T>(take(sizeof(T)).data());
     }
 
-    /// A string or a map: its size in 4 bytes, then its bytes.
+    /// A string or a map has its size in 4 bytes before its bytes.
     std::string_view readPrefixed()
     {
         return take(read<UInt32>());
@@ -120,7 +119,6 @@ MCAPSchema readMCAPSchema(std::string_view record);
 MCAPChannel readMCAPChannel(std::string_view record);
 
 void readMCAPMagic(ReadBuffer & in, std::string_view place);
-/// `bytes` has `mcap_record_header_size` bytes.
 MCAPRecordHeader parseMCAPRecordHeader(std::string_view bytes);
 MCAPRecordHeader readMCAPRecordHeader(ReadBuffer & in);
 void skipMCAPRecord(ReadBuffer & in, UInt64 size);

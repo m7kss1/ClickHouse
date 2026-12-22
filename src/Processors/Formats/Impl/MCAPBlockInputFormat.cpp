@@ -217,7 +217,7 @@ Chunk MCAPBlockInputFormat::read()
     /// Blocks of one file have about the same size, and to grow a column of large messages is to copy them again.
     data->getChars().reserve(data_bytes_of_previous_block);
 
-    /// The values of the channels and schemas that the block uses are stored once: a row has the position of its channel.
+    /// The values of the channels and schemas that the block uses are stored once, and a row has the position of its channel.
     MutableColumns values(column_indexes.size());
     if (need_channel)
         for (size_t i = 0; i < column_indexes.size(); ++i)
@@ -402,6 +402,10 @@ The bytes of a message are returned in the `data` column as they are in the
 file. They are not decoded. The `message_encoding` column names their encoding,
 and the `schema_name`, `schema_encoding` and `schema_data` columns hold the
 schema that describes them.
+
+The [MCAPMetadata](/reference/formats/MCAPMetadata) format reads the metadata
+of a file, such as its channels and the time range of its messages, without
+the messages.
 
 <Note>
 A file is read from its start to its end, so it can also be read from a stream.
