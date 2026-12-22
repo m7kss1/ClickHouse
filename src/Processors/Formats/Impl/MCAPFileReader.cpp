@@ -3,13 +3,10 @@
 #include <IO/Deflate/Checksums.h>
 #include <IO/ReadBuffer.h>
 #include <Common/Exception.h>
-#include <base/unaligned.h>
 
 #include <lz4frame.h>
 #include <zstd.h>
 
-#include <algorithm>
-#include <array>
 #include <limits>
 #include <utility>
 
@@ -18,7 +15,6 @@ namespace DB
 
 namespace ErrorCodes
 {
-    extern const int CANNOT_READ_ALL_DATA;
     extern const int CHECKSUM_DOESNT_MATCH;
     extern const int INCORRECT_DATA;
     extern const int LZ4_DECODER_FAILED;
@@ -29,69 +25,9 @@ namespace ErrorCodes
 namespace
 {
 
-constexpr std::string_view magic = "\x89MCAP0\r\n";
-
-enum Opcode : UInt8
-{
-    Footer = 0x02,
-    Schema = 0x03,
-    Channel = 0x04,
-    Message = 0x05,
-    Chunk = 0x06,
-    DataEnd = 0x0F,
-};
-
-/// The opcode and the length of the record.
-constexpr size_t record_header_size = sizeof(UInt8) + sizeof(UInt64);
-
 /// A block of zstd gives at most 128 KiB from 4 bytes, a byte of lz4 gives at most 255 bytes.
 constexpr UInt64 max_zstd_ratio = 128 * 1024 / 4;
 constexpr UInt64 max_lz4_ratio = 255;
-
-class RecordFields
-{
-public:
-    RecordFields(std::string_view fields_, std::string_view record_name_)
-        : fields(fields_)
-        , record_name(record_name_)
-    {
-    }
-
-    std::string_view take(UInt64 size)
-    {
-        if (size > fields.size())
-            throw Exception(ErrorCodes::INCORRECT_DATA,
-                "Damaged MCAP {} record: a field of {} bytes does not fit into the {} bytes that are left",
-                record_name, size, fields.size());
-
-        const std::string_view res = fields.substr(0, size);
-        fields.remove_prefix(size);
-        return res;
-    }
-
-    template <typename T>
-    T read()
-    {
-        return unalignedLoadLittleEndian<T>(take(sizeof(T)).data());
-    }
-
-    /// A string or a map: its size in 4 bytes, then its bytes.
-    std::string_view readPrefixed()
-    {
-        return take(read<UInt32>());
-    }
-
-    std::string_view takeRest()
-    {
-        return std::exchange(fields, {});
-    }
-
-    [[nodiscard]] bool empty() const { return fields.empty(); }
-
-private:
-    std::string_view fields;
-    std::string_view record_name;
-};
 
 constexpr UInt32 unknown_id = std::numeric_limits<UInt32>::max();
 
@@ -105,11 +41,6 @@ void setIndex(VectorWithMemoryTracking<UInt32> & index_by_id, UInt16 id, size_t 
     if (id >= index_by_id.size())
         index_by_id.resize(static_cast<size_t>(id) + 1, unknown_id);
     index_by_id[id] = static_cast<UInt32>(index);
-}
-
-[[noreturn]] void throwInvalidOpcode()
-{
-    throw Exception(ErrorCodes::INCORRECT_DATA, "MCAP record has the opcode 0, which is not valid");
 }
 
 }
@@ -191,109 +122,33 @@ MCAPFileReader::MCAPFileReader(ReadBuffer & in_, bool verify_checksums_)
 
 MCAPFileReader::~MCAPFileReader() = default;
 
-void MCAPFileReader::readExact(char * to, size_t size, std::string_view what)
-{
-    const size_t bytes_read = in.read(to, size);
-    if (bytes_read != size)
-        throw Exception(ErrorCodes::CANNOT_READ_ALL_DATA,
-            "Unexpected end of the MCAP file while reading {}: {} bytes are needed, {} are left", what, size, bytes_read);
-}
-
-void MCAPFileReader::skip(size_t size, std::string_view what)
-{
-    const size_t bytes_skipped = in.tryIgnore(size);
-    if (bytes_skipped != size)
-        throw Exception(ErrorCodes::CANNOT_READ_ALL_DATA,
-            "Unexpected end of the MCAP file while reading {}: {} bytes are needed, {} are left", what, size, bytes_skipped);
-}
-
-std::string_view MCAPFileReader::readRecord(size_t size, std::string_view what)
-{
-    if (size == 0)
-        return {};
-
-    if (!in.eof() && in.available() >= size)
-    {
-        const std::string_view record(in.position(), size);
-        in.position() += size;
-        return record;
-    }
-
-    /// The buffer grows as the bytes arrive, so a damaged size does not allocate more than the input has.
-    record_buffer.clear();
-    while (record_buffer.size() < size)
-    {
-        if (in.eof())
-            throw Exception(ErrorCodes::CANNOT_READ_ALL_DATA,
-                "Unexpected end of the MCAP file while reading {}: {} bytes are needed, {} are left",
-                what, size, record_buffer.size());
-
-        const size_t part_size = std::min(in.available(), size - record_buffer.size());
-        record_buffer.insert(in.position(), in.position() + part_size);
-        in.position() += part_size;
-    }
-    return {record_buffer.data(), record_buffer.size()};
-}
-
-void MCAPFileReader::readMagic()
-{
-    std::array<char, magic.size()> bytes{};
-    readExact(bytes.data(), bytes.size(), "the magic bytes");
-    if (std::string_view(bytes.data(), bytes.size()) != magic)
-        throw Exception(ErrorCodes::INCORRECT_DATA,
-            "Not an MCAP file: the magic bytes are wrong at the {} of the file", section == Section::Magic ? "start" : "end");
-}
-
 void MCAPFileReader::addSchema(std::string_view record)
 {
-    RecordFields fields(record, "Schema");
-    const auto id = fields.read<UInt16>();
     /// All records of one id are identical, so the first one is enough.
-    if (findIndex(schema_index_by_id, id) != unknown_id)
+    if (findIndex(schema_index_by_id, MCAPRecordFields(record, "Schema").read<UInt16>()) != unknown_id)
         return;
 
-    MCAPSchema schema;
-    schema.id = id;
-    schema.name.assign(fields.readPrefixed());
-    schema.encoding.assign(fields.readPrefixed());
-    schema.data.assign(fields.readPrefixed());
-
-    schemas.push_back(std::move(schema));
-    setIndex(schema_index_by_id, id, schemas.size() - 1);
+    schemas.push_back(readMCAPSchema(record));
+    setIndex(schema_index_by_id, schemas.back().id, schemas.size() - 1);
 }
 
 void MCAPFileReader::addChannel(std::string_view record)
 {
-    RecordFields fields(record, "Channel");
-    const auto id = fields.read<UInt16>();
-    if (findIndex(channel_index_by_id, id) != unknown_id)
+    if (findIndex(channel_index_by_id, MCAPRecordFields(record, "Channel").read<UInt16>()) != unknown_id)
         return;
 
-    MCAPChannel channel;
-    channel.id = id;
-    const auto schema_id = fields.read<UInt16>();
-    channel.schema_index = findIndex(schema_index_by_id, schema_id);
-    if (channel.schema_index == unknown_id)
+    MCAPChannel channel = readMCAPChannel(record);
+    if (findIndex(schema_index_by_id, channel.schema_id) == unknown_id)
         throw Exception(ErrorCodes::INCORRECT_DATA,
-            "MCAP channel {} refers to the schema {}, which is not defined before it", id, schema_id);
-    channel.topic.assign(fields.readPrefixed());
-    channel.message_encoding.assign(fields.readPrefixed());
-
-    RecordFields metadata(fields.readPrefixed(), "Channel");
-    while (!metadata.empty())
-    {
-        const std::string_view key = metadata.readPrefixed();
-        const std::string_view value = metadata.readPrefixed();
-        channel.metadata.emplace_back(key, value);
-    }
+            "MCAP channel {} refers to the schema {}, which is not defined before it", channel.id, channel.schema_id);
 
     channels.push_back(std::move(channel));
-    setIndex(channel_index_by_id, id, channels.size() - 1);
+    setIndex(channel_index_by_id, channels.back().id, channels.size() - 1);
 }
 
 void MCAPFileReader::readMessage(std::string_view record, MCAPMessage & message) const
 {
-    RecordFields fields(record, "Message");
+    MCAPRecordFields fields(record, "Message");
     const auto channel_id = fields.read<UInt16>();
     message.channel_index = findIndex(channel_index_by_id, channel_id);
     if (message.channel_index == unknown_id)
@@ -308,7 +163,7 @@ void MCAPFileReader::readMessage(std::string_view record, MCAPMessage & message)
 
 void MCAPFileReader::openChunk(std::string_view record)
 {
-    RecordFields fields(record, "Chunk");
+    MCAPRecordFields fields(record, "Chunk");
     /// The times of the first and of the last message.
     fields.take(2 * sizeof(UInt64));
     const auto uncompressed_size = fields.read<UInt64>();
@@ -355,19 +210,17 @@ bool MCAPFileReader::next(MCAPMessage & message)
 {
     while (true)
     {
-        UInt8 opcode = 0;
+        MCAPRecordHeader header;
         std::string_view record;
 
         if (!chunk_records.empty())
         {
-            RecordFields records(chunk_records, "Chunk");
-            opcode = records.read<UInt8>();
-            record = records.take(records.read<UInt64>());
+            MCAPRecordFields records(chunk_records, "Chunk");
+            header = parseMCAPRecordHeader(records.take(mcap_record_header_size));
+            record = records.take(header.size);
             chunk_records = records.takeRest();
 
-            if (opcode == 0)
-                throwInvalidOpcode();
-            if (opcode == Chunk)
+            if (header.opcode == MCAPOpcode::Chunk)
                 throw Exception(ErrorCodes::INCORRECT_DATA, "MCAP chunk has a Chunk record inside");
         }
         else
@@ -377,56 +230,51 @@ bool MCAPFileReader::next(MCAPMessage & message)
 
             if (section == Section::Magic)
             {
-                readMagic();
+                readMCAPMagic(in, "start");
                 section = Section::Data;
             }
 
-            char header[record_header_size];
-            readExact(header, sizeof(header), "the header of a record");
-            opcode = header[0];
-            const auto size = unalignedLoadLittleEndian<UInt64>(header + sizeof(UInt8));
+            header = readMCAPRecordHeader(in);
 
-            if (opcode == 0)
-                throwInvalidOpcode();
-
-            if (opcode == Footer)
+            if (header.opcode == MCAPOpcode::Footer)
             {
-                skip(size, "the Footer record");
-                section = Section::End;
-                readMagic();
+                skipMCAPRecord(in, header.size);
+                readMCAPMagic(in, "end");
                 if (!in.eof())
                     throw Exception(ErrorCodes::INCORRECT_DATA, "MCAP file has data after its end");
+                section = Section::End;
                 return false;
             }
 
-            const bool has_messages = opcode == Message || opcode == Chunk;
+            const bool has_messages = header.opcode == MCAPOpcode::Message || header.opcode == MCAPOpcode::Chunk;
             if (section == Section::Summary && has_messages)
                 throw Exception(ErrorCodes::INCORRECT_DATA, "MCAP file has messages after the Data End record");
 
             /// The summary section repeats the schemas and the channels of the data section.
-            if (section == Section::Summary || !(has_messages || opcode == Schema || opcode == Channel))
+            if (section == Section::Summary
+                || !(has_messages || header.opcode == MCAPOpcode::Schema || header.opcode == MCAPOpcode::Channel))
             {
-                if (opcode == DataEnd)
+                if (header.opcode == MCAPOpcode::DataEnd)
                     section = Section::Summary;
-                skip(size, "a record");
+                skipMCAPRecord(in, header.size);
                 continue;
             }
 
-            record = readRecord(size, "a record");
+            record = readMCAPRecord(in, header.size, record_buffer);
         }
 
-        switch (opcode)
+        switch (header.opcode)
         {
-            case Schema:
+            case MCAPOpcode::Schema:
                 addSchema(record);
                 break;
-            case Channel:
+            case MCAPOpcode::Channel:
                 addChannel(record);
                 break;
-            case Message:
+            case MCAPOpcode::Message:
                 readMessage(record, message);
                 return true;
-            case Chunk:
+            case MCAPOpcode::Chunk:
                 openChunk(record);
                 break;
             default:

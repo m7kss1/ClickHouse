@@ -176,12 +176,6 @@ bool isCopiedToEveryRow(const DataTypePtr & type)
     return true;
 }
 
-/// The times of MCAP are unsigned, so the ones after the year 2262 are saturated.
-DateTime64 nanosecondsToDateTime64(UInt64 nanoseconds)
-{
-    return static_cast<Int64>(std::min<UInt64>(nanoseconds, std::numeric_limits<Int64>::max()));
-}
-
 constexpr UInt32 not_in_block = std::numeric_limits<UInt32>::max();
 
 }
@@ -275,12 +269,13 @@ Chunk MCAPBlockInputFormat::read()
                 if (schema_positions.size() < schemas.size())
                     schema_positions.resize(schemas.size(), not_in_block);
 
-                UInt32 & schema_position = schema_positions[channel.schema_index];
+                const size_t schema_index = reader->getSchemaIndex(channel);
+                UInt32 & schema_position = schema_positions[schema_index];
                 if (schema_position == not_in_block)
                 {
-                    schema_bytes.push_back(add_values(Source::Schema, schemas[channel.schema_index]));
+                    schema_bytes.push_back(add_values(Source::Schema, schemas[schema_index]));
                     schema_position = static_cast<UInt32>(block_schemas.size());
-                    block_schemas.push_back(channel.schema_index);
+                    block_schemas.push_back(schema_index);
                 }
 
                 channel_bytes.push_back(add_values(Source::Channel, channel) + schema_bytes[schema_position]);
@@ -294,9 +289,9 @@ Chunk MCAPBlockInputFormat::read()
         }
 
         if (need[COL_LOG_TIME])
-            log_time->insertValue(nanosecondsToDateTime64(message.log_time));
+            log_time->insertValue(mcapTimeToDateTime64(message.log_time));
         if (need[COL_PUBLISH_TIME])
-            publish_time->insertValue(nanosecondsToDateTime64(message.publish_time));
+            publish_time->insertValue(mcapTimeToDateTime64(message.publish_time));
         if (need[COL_SEQUENCE])
             sequence->insertValue(message.sequence);
         if (need[COL_DATA])

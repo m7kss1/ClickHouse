@@ -1,36 +1,11 @@
 #pragma once
 
-#include <Common/PODArray.h>
-#include <Common/StringWithMemoryTracking.h>
-#include <Common/VectorWithMemoryTracking.h>
-#include <base/types.h>
+#include <Processors/Formats/Impl/MCAPRecords.h>
 
 #include <memory>
-#include <string_view>
-#include <utility>
 
 namespace DB
 {
-
-class ReadBuffer;
-
-struct MCAPSchema
-{
-    UInt16 id = 0;
-    StringWithMemoryTracking name;
-    StringWithMemoryTracking encoding;
-    StringWithMemoryTracking data;
-};
-
-struct MCAPChannel
-{
-    UInt16 id = 0;
-    StringWithMemoryTracking topic;
-    StringWithMemoryTracking message_encoding;
-    VectorWithMemoryTracking<std::pair<StringWithMemoryTracking, StringWithMemoryTracking>> metadata;
-    /// The position of the schema in `MCAPFileReader::getSchemas`.
-    size_t schema_index = 0;
-};
 
 struct MCAPMessage
 {
@@ -44,7 +19,7 @@ struct MCAPMessage
     std::string_view data;
 };
 
-/// Reads the messages of an MCAP file (https://mcap.dev/spec) sequentially, without its summary section and indexes.
+/// Reads the messages of an MCAP file sequentially, without its summary section and indexes.
 class MCAPFileReader
 {
 public:
@@ -58,6 +33,7 @@ public:
     [[nodiscard]] const VectorWithMemoryTracking<MCAPChannel> & getChannels() const { return channels; }
     /// The first schema, with the id 0, is the one of the channels without a schema.
     [[nodiscard]] const VectorWithMemoryTracking<MCAPSchema> & getSchemas() const { return schemas; }
+    [[nodiscard]] size_t getSchemaIndex(const MCAPChannel & channel) const { return schema_index_by_id[channel.schema_id]; }
 
 private:
     enum class Section : UInt8
@@ -86,11 +62,6 @@ private:
     PaddedPODArray<char> record_buffer;
     PaddedPODArray<char> chunk_buffer;
     std::unique_ptr<Decompressor> decompressor;
-
-    void readMagic();
-    void readExact(char * to, size_t size, std::string_view what);
-    void skip(size_t size, std::string_view what);
-    std::string_view readRecord(size_t size, std::string_view what);
 
     void addSchema(std::string_view record);
     void addChannel(std::string_view record);
