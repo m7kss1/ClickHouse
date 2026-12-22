@@ -566,7 +566,7 @@ The elements of `chunks`:
 | `compression` | `String` | Compression of the chunk: `zstd`, `lz4`, or an empty string for no compression |
 | `compressed_size` | `UInt64` | Size of the messages of the chunk in the file, in bytes |
 | `uncompressed_size` | `UInt64` | Size of the messages of the chunk after decompression, in bytes |
-| `channel_ids` | `Array(UInt16)` | Identifiers of the channels that have messages in the chunk. Empty if the writer did not write message indexes |
+| `channel_ids` | `Array(UInt16)` | Identifiers of the channels that have a message index for the chunk. A channel that is not in the list has no messages in the chunk, and some writers list every channel of the file. Empty if the writer did not write message indexes |
 
 The elements of `attachments`:
 
