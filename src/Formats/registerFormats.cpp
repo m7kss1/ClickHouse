@@ -84,6 +84,7 @@ void registerInputFormatCapnProto(FormatFactory & factory);
 void registerOutputFormatCapnProto(FormatFactory & factory);
 void registerInputFormatNpy(FormatFactory & factory);
 void registerOutputFormatNpy(FormatFactory & factory);
+void registerOutputFormatMCAP(FormatFactory & factory);
 void registerInputFormatForm(FormatFactory & factory);
 void registerInputFormatExcel(FormatFactory & factory);
 void registerOutputFormatXLSX(FormatFactory & factory);
@@ -272,6 +273,7 @@ void registerFormats()
     registerOutputFormatVortex(factory);
     registerInputFormatNpy(factory);
     registerOutputFormatNpy(factory);
+    registerOutputFormatMCAP(factory);
     registerOutputFormatXLSX(factory);
     registerInputFormatExcel(factory);
 #if USE_SQLITE

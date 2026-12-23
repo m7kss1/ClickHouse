@@ -416,6 +416,8 @@ FormatSettings getFormatSettings(const ContextPtr & context, const Settings & se
     format_settings.mcap.filter_push_down = settings[Setting::input_format_mcap_filter_push_down];
     format_settings.mcap.use_message_index = settings[Setting::input_format_mcap_use_message_index];
     format_settings.mcap.max_array_size_in_message = settings[Setting::input_format_mcap_max_array_size_in_message];
+    format_settings.mcap.output_compression_method = settings[Setting::output_format_mcap_compression_method];
+    format_settings.mcap.output_chunk_size = settings[Setting::output_format_mcap_chunk_size];
     format_settings.pcap.max_block_size = settings[Setting::input_format_pcap_max_block_size];
     format_settings.pcap.prefer_block_bytes = settings[Setting::input_format_pcap_prefer_block_bytes];
     format_settings.orc.skip_columns_with_unsupported_types_in_schema_inference = settings[Setting::input_format_orc_skip_columns_with_unsupported_types_in_schema_inference];

@@ -771,11 +771,11 @@ void registerInputFormatMCAP(FormatFactory & factory)
         .description = R"DOCS_MD(
 | Input | Output  | Alias |
 |-------|---------|-------|
-| ✔     | ✗       |       |
+| ✔     | ✔       |       |
 
 ## Description {#description}
 
-The `MCAP` format reads [MCAP](https://mcap.dev) files. MCAP is a container
+The `MCAP` format reads and writes [MCAP](https://mcap.dev) files. MCAP is a container
 file format for timestamped messages. It is used to record the data of robots,
 for example by ROS 2 and by Foxglove.
 
@@ -919,6 +919,41 @@ A query that only counts the rows, such as `SELECT count()` without a
 condition, takes the number of messages from the statistics in the summary
 section, if the file has them and the input supports seek.
 
+## Writing {#writing}
+
+The format writes one message per row. It takes the columns of the result of a
+query by their names, which are the names of the [columns](#columns) that the
+format reads.
+
+| Column | Required | A row without the column has |
+|--------|----------|------------------------------|
+| `topic` | yes | |
+| `log_time` | yes | |
+| `data` | yes | |
+| `publish_time` | no | the value of `log_time` |
+| `sequence` | no | `0` |
+| `message_encoding` | no | an empty string |
+| `schema_name`, `schema_encoding`, `schema_data` | no | no schema |
+| `channel_metadata` | no | no metadata |
+
+Other columns are ignored, so a query can select all the columns that the
+format reads. The `message` column is one of them, and a message is written
+from its bytes in `data`.
+
+A channel of the file is a distinct combination of `topic`,
+`message_encoding`, the schema and `channel_metadata`. A schema is a distinct
+combination of `schema_name`, `schema_encoding` and `schema_data`, and three
+empty strings mean a channel without a schema. The format numbers the channels
+and the schemas again, so `channel_id` and `schema_id` are not kept.
+
+The messages are written in the order of the rows, in chunks of
+`output_format_mcap_chunk_size` bytes that are compressed with
+`output_format_mcap_compression_method`. The file has a message index after
+every chunk and a summary section with the schemas, the channels, the
+statistics and the index of chunks, so a reader can take a part of it. The
+file is written from its start to its end, so it can be the response to an
+HTTP query. Attachments and metadata records are not written.
+
 ## Example usage {#example-usage}
 
 Count the messages of each topic:
@@ -983,6 +1018,21 @@ SELECT topic, log_time, sequence, data
 FROM file('recordings/*.mcap', MCAP);
 ```
 
+Write the messages of a time range of a file to a new file:
+
+```sql title="Query"
+SELECT * EXCEPT message
+FROM s3('https://bucket.s3.amazonaws.com/recordings/run42.mcap', MCAP)
+WHERE log_time >= '2026-01-01 00:00:10' AND log_time < '2026-01-01 00:00:20'
+ORDER BY log_time
+INTO OUTFILE 'scene.mcap'
+FORMAT MCAP
+```
+
+A message that is published once, such as the transforms of `/tf_static` in
+ROS, is usually outside of a time range. Add such messages with a condition on
+their topic, for example `WHERE (log_time >= ... AND log_time < ...) OR topic = '/tf_static'`.
+
 ## Format settings {#format-settings}
 
 | Setting | Description | Default |
@@ -993,6 +1043,8 @@ FROM file('recordings/*.mcap', MCAP);
 | `input_format_mcap_filter_push_down` | Use the `WHERE` condition to skip chunks and messages, see [Filter pushdown](#filter-pushdown). | `1` |
 | `input_format_mcap_max_array_size_in_message` | The largest array that the `message` column has. A larger array is `NULL`, see [Decoding of messages](#decoding-of-messages). | `4096` |
 | `input_format_mcap_use_message_index` | Read the message indexes of a local file instead of its chunks when a query needs only the time and the channel of the messages, see [Reading without the messages](#reading-without-the-messages). | `1` |
+| `output_format_mcap_compression_method` | The compression of the chunks that the format writes: `zstd`, `lz4` or `none`. | `zstd` |
+| `output_format_mcap_chunk_size` | A chunk that the format writes ends when its records take this many bytes before compression. | `4194304` |
 )DOCS_MD"});
 }
 

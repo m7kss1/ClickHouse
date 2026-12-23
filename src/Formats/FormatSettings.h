@@ -429,6 +429,8 @@ struct FormatSettings : FormatSettingsEnums
         bool filter_push_down = true;
         bool use_message_index = true;
         UInt64 max_array_size_in_message = 4096;
+        String output_compression_method = "zstd";
+        UInt64 output_chunk_size = 4 * 1024 * 1024;
     } mcap{};
 
     struct PCAP

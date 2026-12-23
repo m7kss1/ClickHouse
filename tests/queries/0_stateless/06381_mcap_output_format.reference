@@ -1,0 +1,57 @@
+=== a file that is written has the messages of its source in the same order ===
+zstd: equal, 30 rows
+lz4: equal, 30 rows
+uncompressed: equal, 30 rows
+unchunked: equal, 30 rows
+no_summary: equal, 30 rows
+attachments: equal, 30 rows
+cli_zstd: equal, 30 rows
+cli_lz4: equal, 30 rows
+padded: equal, 10 rows
+unused_channel: equal, 30 rows
+repeated_channel: equal, 30 rows
+large_messages: equal, 20 rows
+ros2: equal, 6 rows
+empty: equal, 0 rows
+=== the summary section of a written file ===
+Row 1:
+──────
+library_is_clickhouse: 1
+profile:               
+num_messages:          30
+num_chunks:            1
+message_start_time:    2026-01-01 00:00:00.000000000
+message_end_time:      2026-01-01 00:00:00.029000000
+channels:              [(1,'/imu',1,'json',10),(2,'/pose',2,'cdr',10),(3,'/log',0,'json',10)]
+schemas:               [(1,'Imu','jsonschema',84),(2,'geometry_msgs/msg/Point','ros2msg',30)]
+chunks:                [('2026-01-01 00:00:00.000000000','2026-01-01 00:00:00.029000000','zstd',1972,[1,2,3])]
+=== the decoded messages of a written file ===
+1
+=== the compression and the size of a chunk ===
+zstd	6	['zstd']	1
+equal
+lz4	6	['lz4']	1
+equal
+none	6	['']	1
+equal
+=== the index of chunks and the message indexes of a written file are used ===
+3	84
+chunks read	2	skipped	4
+30	3
+from the message index	1
+=== only the required columns ===
+topic 0	2026-01-01 00:00:00.000000000	2026-01-01 00:00:00.000000000	0	message 0					1	0	{}
+topic 1	2026-01-01 00:00:01.000000000	2026-01-01 00:00:01.000000000	0	message 1					2	0	{}
+topic 0	2026-01-01 00:00:02.000000000	2026-01-01 00:00:02.000000000	0	message 2					1	0	{}
+topic 1	2026-01-01 00:00:03.000000000	2026-01-01 00:00:03.000000000	0	message 3					2	0	{}
+=== a table function writes a file ===
+equal
+=== a result without rows ===
+0	0	0	0	0
+=== errors ===
+BAD_ARGUMENTS
+BAD_ARGUMENTS
+BAD_ARGUMENTS
+BAD_ARGUMENTS
+VALUE_IS_OUT_OF_RANGE_OF_DATA_TYPE
+BAD_ARGUMENTS

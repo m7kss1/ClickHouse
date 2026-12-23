@@ -469,6 +469,14 @@ When a query needs only the `log_time` column and the columns of a channel from 
 The `message` column of the `MCAP` input format has `NULL` in place of an array with more elements than this, and in place of a Protobuf `bytes` field with more bytes. Images and point clouds are such arrays. They stay in the `data` column.
 )", 0, \
         {"27.1", 4096, 4096, "New setting: the largest array that the `MCAP` input format puts into a decoded message."}) \
+    DECLARE(String, output_format_mcap_compression_method, "zstd", R"(
+The compression of the chunks that the `MCAP` output format writes. Possible values: `zstd`, `lz4`, `none`.
+)", 0, \
+        {"27.1", "zstd", "zstd", "New setting: the compression of the chunks of the `MCAP` output format."}) \
+    DECLARE(UInt64, output_format_mcap_chunk_size, 4 * 1024 * 1024, R"(
+The `MCAP` output format ends a chunk when its records take this many bytes before compression. A reader of a part of the file reads whole chunks, so smaller chunks give less to read for a short time range, and larger chunks give a smaller file.
+)", 0, \
+        {"27.1", 4194304, 4194304, "New setting: the size of a chunk of the `MCAP` output format."}) \
     DECLARE(Bool, input_format_capn_proto_skip_fields_with_unsupported_types_in_schema_inference, false, R"(
 Skip columns with unsupported types while schema inference for format CapnProto
 )", 0) \
